@@ -1,0 +1,227 @@
+"""Tests for conversation-title-normalizer.
+
+All fixtures are synthetic — no real conversation data is used.
+Run with: python -m unittest discover -s tests -v
+"""
+
+import json
+import os
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+SCRIPTS = ROOT / "scripts"
+sys.path.insert(0, str(SCRIPTS))
+
+from propose_titles import classify, clean_topic  # noqa: E402
+
+
+def run_script(name, *args, stdin=None):
+    proc = subprocess.run(
+        [sys.executable, str(SCRIPTS / name), *args],
+        input=stdin, capture_output=True, text=True, encoding="utf-8",
+    )
+    return proc
+
+
+def synthetic_sessions():
+    return {
+        "db": ":memory:",
+        "count": 4,
+        "limit": 0,
+        "truncated": False,
+        "tz_offset_hours": 8,
+        "sessions": [
+            {
+                "id": "aaaaaaaa-0000-0000-0000-000000000001",
+                "title": "分析值得终身持有的十家公司是否合理",
+                "custom_title": None,
+                "effective_title": "分析值得终身持有的十家公司是否合理",
+                "date": "2026-11-23",
+                "mmdd": "1123",
+                "date_code": "261123",
+                "conforms": False,
+                "cwd": "/workspace/a",
+                "first_user_message": "十家公司 股息股 护城河",
+            },
+            {
+                "id": "aaaaaaaa-0000-0000-0000-000000000002",
+                "title": "分析 nanobot 主代理与子代理区别",
+                "custom_title": None,
+                "effective_title": "分析 nanobot 主代理与子代理区别",
+                "date": "2026-11-09",
+                "mmdd": "1109",
+                "date_code": "261109",
+                "conforms": False,
+                "cwd": "/workspace/b",
+                "first_user_message": "深度分析 Main Agent 和 Subagent 区别",
+            },
+            {
+                "id": "aaaaaaaa-0000-0000-0000-000000000003",
+                "title": "重试请求",
+                "custom_title": None,
+                "effective_title": "重试请求",
+                "date": "2025-11-28",
+                "mmdd": "1128",
+                "date_code": "251128",
+                "conforms": False,
+                "cwd": "/workspace/c",
+                "first_user_message": "帮我分析这个 skill 并给出客户评价",
+            },
+            {
+                "id": "aaaaaaaa-0000-0000-0000-000000000004",
+                "title": "成都旅游行程规划",
+                "custom_title": None,
+                "effective_title": "成都旅游行程规划",
+                "date": "2026-07-25",
+                "mmdd": "0725",
+                "date_code": "260725",
+                "conforms": False,
+                "cwd": "/workspace/d",
+                "first_user_message": "规划一下成都之旅",
+            },
+        ],
+    }
+
+
+class ClassifyTests(unittest.TestCase):
+    def test_financial_exception(self):
+        label, _ = classify("分析值得终身持有的十家公司是否合理")
+        self.assertEqual(label, "财务")
+
+    def test_research_not_financial(self):
+        label, _ = classify("分析 nanobot 主代理与子代理区别")
+        self.assertEqual(label, "研究")
+
+    def test_repair_priority(self):
+        label, _ = classify("修复订单支付超时异常")
+        self.assertEqual(label, "修复")
+
+    def test_life_type(self):
+        label, _ = classify("成都旅游行程规划")
+        self.assertEqual(label, "生活")
+
+    def test_fallback(self):
+        label, _ = classify("随便写点什么")
+        self.assertEqual(label, "其他")
+
+
+class CleanTopicTests(unittest.TestCase):
+    def test_strips_existing_prefix(self):
+        self.assertEqual(clean_topic("1128｜功能｜ECC 仓库安装评估", 20), "ECC 仓库安装评估")
+
+    def test_strips_skill_prefix_and_url(self):
+        text = '@skill:"AI HOT" https://example.com/a 生成日报'
+        self.assertNotIn("https", clean_topic(text, 20))
+        self.assertNotIn("@skill", clean_topic(text, 20))
+
+    def test_strips_filler(self):
+        self.assertEqual(clean_topic("帮我分析一下这个 skill", 20), "分析一下这个 skill")
+
+    def test_truncates(self):
+        self.assertEqual(len(clean_topic("一二三四五六七八九十一二三四五六七八九", 8)), 8)
+
+
+class ProposalTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.sessions_path = Path(self.tmp.name) / "sessions.json"
+        self.sessions_path.write_text(
+            json.dumps(synthetic_sessions(), ensure_ascii=False), encoding="utf-8"
+        )
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def proposals(self, *extra):
+        proc = run_script("propose_titles.py", "--input", str(self.sessions_path), *extra)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        return json.loads(proc.stdout)
+
+    def test_no_format_invalid_without_year(self):
+        result = self.proposals()
+        for proposal in result["proposals"]:
+            self.assertNotIn("format_invalid", proposal["review_notes"])
+
+    def test_no_format_invalid_with_year(self):
+        result = self.proposals("--use-year")
+        for proposal in result["proposals"]:
+            self.assertNotIn("format_invalid", proposal["review_notes"])
+        self.assertTrue(result["proposals"][0]["suggested_title"].startswith("261123｜"))
+
+    def test_prefix_not_stacked_on_rerun(self):
+        data = synthetic_sessions()
+        for session in data["sessions"]:
+            session["effective_title"] = "1128｜功能｜" + session["title"]
+        self.sessions_path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        result = self.proposals()
+        for proposal in result["proposals"]:
+            self.assertEqual(proposal["suggested_title"].count("｜"), 2)
+
+    def test_duplicate_detection(self):
+        data = synthetic_sessions()
+        data["sessions"][1]["effective_title"] = data["sessions"][0]["effective_title"]
+        self.sessions_path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        result = self.proposals()
+        flagged = [p for p in result["proposals"] if "duplicate_title_same_day" in p["review_notes"]]
+        self.assertEqual(len(flagged), 0)
+
+
+class ExecutionLogTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.log = Path(self.tmp.name) / "log.json"
+        self.results = Path(self.tmp.name) / "results.json"
+        self.db = Path(self.tmp.name) / "fake.db"
+        con = sqlite3.connect(self.db)
+        con.execute("CREATE TABLE sessions (id TEXT PRIMARY KEY, title TEXT, custom_title TEXT)")
+        con.execute(
+            "INSERT INTO sessions VALUES (?, ?, ?)",
+            ("test-id-1", "old title", "new title"),
+        )
+        con.commit()
+        con.close()
+        self.results.write_text(json.dumps([
+            {"id": "test-id-1", "original": "old title", "new": "new title", "status": "success"}
+        ]), encoding="utf-8")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def record(self):
+        proc = run_script(
+            "record_execution.py", "--log", str(self.log), "--batch", "1",
+            "--results", str(self.results),
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
+    def test_record_and_verify(self):
+        self.record()
+        proc = run_script("record_execution.py", "--log", str(self.log), "--db", str(self.db), "--verify")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        result = json.loads(proc.stdout)
+        self.assertEqual(result["ok"], 1)
+        self.assertEqual(result["mismatch"], 0)
+
+    def test_pending(self):
+        self.record()
+        proc = run_script("record_execution.py", "--log", str(self.log), "--pending")
+        result = json.loads(proc.stdout)
+        self.assertEqual(result["pending"], 0)
+
+    def test_rollback_payload(self):
+        self.record()
+        proc = run_script("rollback.py", "--log", str(self.log), "--all")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        result = json.loads(proc.stdout)
+        self.assertEqual(result["count"], 1)
+        self.assertEqual(result["payloads"][0]["conversationId"], "test-id-1")
+        self.assertEqual(result["payloads"][0]["title"], "old title")
+
+
+if __name__ == "__main__":
+    unittest.main()

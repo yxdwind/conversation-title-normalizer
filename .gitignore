@@ -1,0 +1,9 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.log
+rename_log.json
+proposals.json
+sessions.json
+rollback.json
+.DS_Store
