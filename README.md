@@ -39,6 +39,37 @@ YYYYMMDD｜类型｜主题
 
 **不联网、不上传、不写数据库、不读取会话正文**（只取首条用户消息用于主题推断）。所有写操作都走 WorkBuddy 内置的标题工具，不直接碰数据库。
 
+## 自动规范化（可选）
+
+配好 `SessionStart` hook 后，**每个新会话**创建时会自动触发标题规范化，无需手动说「改标题」。
+
+原理：hook 读取新会话的首条用户消息和创建时间，注入一条上下文指令；Agent 在首轮读到后自己调用标题工具改名。Hook 不猜标题、不直接改库。
+
+### 配置
+
+在 `~/.codebuddy/settings.json`（用户级，所有项目生效）或 `<workspace>/.codebuddy/settings.json`（项目级）加入：
+
+```json
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python \"/absolute/path/to/conversation-title-normalizer/scripts/session_start_hook.py\"",
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+`SessionStart` 每个新会话只触发一次；无 transcript 或非 SessionStart 事件时脚本静默放行。想停用，删掉这段配置即可，不影响 Skill 本身。
+
 ## 用法
 
 加载 Skill 后，在对话里说：

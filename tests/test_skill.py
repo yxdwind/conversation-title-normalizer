@@ -173,6 +173,66 @@ class ProposalTests(unittest.TestCase):
         self.assertEqual(len(flagged), 0)
 
 
+class SessionStartHookTests(unittest.TestCase):
+    def invoke(self, payload):
+        proc = run_script(
+            "session_start_hook.py", stdin=json.dumps(payload, ensure_ascii=False)
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        return json.loads(proc.stdout)
+
+    def test_wrong_event_passes_through(self):
+        result = self.invoke({"session_id": "x", "hook_event_name": "Stop"})
+        self.assertEqual(result, {"continue": True})
+
+    def test_missing_transcript_passes_through(self):
+        result = self.invoke({
+            "session_id": "x", "hook_event_name": "SessionStart", "source": "startup"
+        })
+        self.assertEqual(result, {"continue": True})
+
+    def test_injects_rename_instruction(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            transcript = Path(tmp) / "session.jsonl"
+            lines = [
+                {"type": "message", "role": "user", "timestamp": 1764307200000,
+                 "content": [{"type": "input_text",
+                              "text": "<user_query>帮我分析这个 skill 并给出评价</user_query>"}]},
+            ]
+            transcript.write_text(
+                "\n".join(json.dumps(line, ensure_ascii=False) for line in lines),
+                encoding="utf-8",
+            )
+            result = self.invoke({
+                "session_id": "abc-123",
+                "transcript_path": str(transcript),
+                "hook_event_name": "SessionStart",
+                "source": "startup",
+            })
+        self.assertTrue(result["continue"])
+        context = result["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("workbuddy_app_set_conversation_title", context)
+        self.assertIn('"abc-123"', context)
+        self.assertIn("YYYYMMDD｜类型｜主题", context)
+        self.assertIn("20251128", context)
+
+    def test_does_not_hardcode_title(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            transcript = Path(tmp) / "session.jsonl"
+            transcript.write_text(json.dumps({
+                "type": "message", "role": "user", "timestamp": 1764307200000,
+                "content": [{"type": "input_text", "text": "比较 A 和 B"}],
+            }, ensure_ascii=False), encoding="utf-8")
+            result = self.invoke({
+                "session_id": "abc-123",
+                "transcript_path": str(transcript),
+                "hook_event_name": "SessionStart",
+                "source": "startup",
+            })
+        context = result["hookSpecificOutput"]["additionalContext"]
+        self.assertNotIn('title: "20', context)
+
+
 class ExecutionLogTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
