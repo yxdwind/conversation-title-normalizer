@@ -3,9 +3,9 @@
 将 WorkBuddy 左侧栏里凌乱的历史会话标题，统一整理为：
 
 ```text
-MMDD｜类型｜主题
-1128｜功能｜会话标题批量改名 skill
-1109｜修复｜订单支付超时
+YYYYMMDD｜类型｜主题
+20261128｜功能｜会话标题批量改名 skill
+20261109｜修复｜订单支付超时
 ```
 
 一个 WorkBuddy 专用 Skill。它批量发现历史会话、生成改名提案、在你确认后逐条改名，并支持回读校验与精确回滚。
@@ -76,10 +76,10 @@ python rollback.py --log rename_log.json --all --out rollback.json
 | `list_sessions.py` | `--days N` | 只看近 N 天 |
 | | `--ids ID1,ID2` | 只看指定会话 |
 | | `--keyword TEXT` | 按标题/cwd/首条消息过滤 |
-| | `--tz-offset 8` | MMDD 时区，默认东八区 |
-| | `--year` | 输出 YYMMDD 消跨年歧义 |
+| | `--tz-offset 8` | 日期时区，默认东八区 |
+| | `--year` | 已废弃的空操作（现默认 8 位） |
 | | `--no-transcript` | 跳过 transcript 提取，更快 |
-| `propose_titles.py` | `--use-year` | 生成 6 位日期码 |
+| `propose_titles.py` | `--use-year` | 已废弃的空操作（现默认 8 位） |
 | `record_execution.py` | `--pending` | 列出未完成条目，支持断点续传 |
 | | `--verify` | 回读数据库校验 |
 | `rollback.py` | `--ids` / `--all` | 按 ID 或全量回滚 |
@@ -92,7 +92,7 @@ python rollback.py --log rename_log.json --all --out rollback.json
 
 ## 已知限制
 
-- **跨年歧义**：`1128` 无法区分年份。可用 `--year` 生成 `261128`
+- **日期格式**：固定 8 位 `YYYYMMDD`，跨年无歧义。旧版 4 位标题需重写才能被识别为合规
 - **重跑已规范化标题**：机械关键词规则会误判（「会话标题批量改名」被判成修复等），必须结合 transcript 做语义复核
 - **transcript 依赖**：路径与格式随 WorkBuddy 版本变化，升级后若取不到 `first_user_message`，主题推断准确率会下降
 - **标题笼统**：「重试请求」「继续执行」这类必须靠 transcript 或向你确认，不会臆造

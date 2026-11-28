@@ -20,7 +20,7 @@ from pathlib import Path
 
 DEFAULT_DB = os.path.join(os.path.expanduser("~"), ".workbuddy", "workbuddy.db")
 PROJECTS_DIR = os.path.join(os.path.expanduser("~"), ".workbuddy", "projects")
-CONFORMING = re.compile(r"^\d{4}｜[^｜]+｜[^｜]+$")
+CONFORMING = re.compile(r"^\d{8}｜[^｜]+｜[^｜]+$")
 MAX_PREVIEW = 400
 
 
@@ -33,9 +33,9 @@ def parse_args():
     p.add_argument("--ids", default="", help="Comma-separated exact session ids")
     p.add_argument("--date-source", choices=["created_at", "last_activity_at"], default="created_at")
     p.add_argument("--tz-offset", type=int, default=8,
-                   help="UTC offset hours for MMDD (default 8 = Asia/Shanghai)")
+                   help="UTC offset hours for the date (default 8 = Asia/Shanghai)")
     p.add_argument("--year", action="store_true",
-                   help="Add `year` and `date_code` (YYMMDD) fields to disambiguate across years")
+                   help="Deprecated no-op: date_code is always YYYYMMDD now")
     p.add_argument("--include-conforming", action="store_true", help="Also return already-normalized titles")
     p.add_argument("--exclude-playground", action="store_true",
                    help="Exclude sessions flagged as playground (included by default)")
@@ -150,13 +150,13 @@ def main():
             "effective_title": effective,
             "date": dt.strftime("%Y-%m-%d") if dt else "",
             "mmdd": dt.strftime("%m%d") if dt else "",
+            "date_code": dt.strftime("%Y%m%d") if dt else "",
             "conforms": bool(CONFORMING.match(effective)),
             "cwd": row["cwd"],
             "first_user_message": preview,
         }
-        if args.year and dt:
+        if dt:
             item["year"] = dt.year
-            item["date_code"] = dt.strftime("%y%m%d")
         if args.keyword:
             haystack = effective + " " + (row["cwd"] or "") + " " + preview
             if args.keyword.lower() not in haystack.lower():

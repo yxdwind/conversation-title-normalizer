@@ -1,10 +1,10 @@
 ---
 name: conversation-title-normalizer
 description: >-
-  批量规范化 WorkBuddy 历史会话标题，统一为 MMDD｜类型｜主题（全角竖线 U+FF5C）格式，例如 1123｜功能｜会话标题自动改名、1109｜修复｜订单支付超时。只读发现本地历史会话（含首条用户消息），确定性生成初版提案，经用户确认后逐条调用标题工具改名，结构化记录执行结果并支持回读校验与精确回滚。触发词：改会话标题、批量改标题、规范化标题、历史标题整理、会话标题格式、重命名历史会话、标题太乱。
+  批量规范化 WorkBuddy 历史会话标题，统一为 YYYYMMDD｜类型｜主题（全角竖线 U+FF5C）格式，例如 20261123｜功能｜会话标题自动改名、20261109｜修复｜订单支付超时。只读发现本地历史会话（含首条用户消息），确定性生成初版提案，经用户确认后逐条调用标题工具改名，结构化记录执行结果并支持回读校验与精确回滚。触发词：改会话标题、批量改标题、规范化标题、历史标题整理、会话标题格式、重命名历史会话、标题太乱。
 version: 1.1.0
-description_zh: "批量整理 WorkBuddy 历史会话标题为 MMDD｜类型｜主题 格式，预览后确认改名，结构化记录、回读校验与精确回滚。"
-description_en: "Normalize WorkBuddy historical conversation titles to MMDD｜Type｜Topic with deterministic proposals, confirmation, structured logging, verification and rollback."
+description_zh: "批量整理 WorkBuddy 历史会话标题为 YYYYMMDD｜类型｜主题 格式，预览后确认改名，结构化记录、回读校验与精确回滚。"
+description_en: "Normalize WorkBuddy historical conversation titles to YYYYMMDD｜Type｜Topic with deterministic proposals, confirmation, structured logging, verification and rollback."
 display_name: "会话标题规范化"
 display_name_en: "Conversation Title Normalizer"
 ---
@@ -19,9 +19,9 @@ display_name_en: "Conversation Title Normalizer"
 
 ## 标题规范
 
-统一格式：`MMDD｜类型｜主题`
+统一格式：`YYYYMMDD｜类型｜主题`
 
-- `MMDD`：会话**创建日期**，月日各两位补零，如 `1123`、`1109`。按 `created_at` 而非最后活跃时间；脚本用 `--tz-offset 8` 固定东八区，避免跨时区漂移。
+- `YYYYMMDD`：会话**创建日期**，8 位年月日，如 `20261123`、`20261109`。按 `created_at` 而非最后活跃时间；脚本用 `--tz-offset 8` 固定东八区，避免跨时区漂移。
 - `｜`：分隔符必须是**全角竖线 U+FF5C**，不是 ASCII `|`，也不是 `/`、`-`。
 - `类型`：从下方受控词表中选**一个**，不要自造词。
 - `主题`：4–14 个汉字（或不超过 20 个英文字符），只留核心对象 + 动作；不含全角竖线、URL、emoji、Markdown 符号或句末标点。
@@ -29,14 +29,14 @@ display_name_en: "Conversation Title Normalizer"
 示例：
 
 ```text
-1123｜功能｜会话标题自动改名
-1109｜修复｜订单支付超时
-1128｜运维｜Firecrawl 安装
-1128｜研究｜ECC 仓库安装必要性
-0528｜财务｜NVIDIA DCF 估值模型
+20261123｜功能｜会话标题自动改名
+20261109｜修复｜订单支付超时
+20261128｜运维｜Firecrawl 安装
+20261128｜研究｜ECC 仓库安装必要性
+20260528｜财务｜NVIDIA DCF 估值模型
 ```
 
-跨年歧义：`MMDD` 无法区分年份。`list_sessions.py --year` 会额外输出 `year` / `date_code`（YYMMDD）；`propose_titles.py --use-year` 可生成 6 位日期码。默认格式不变，仅在用户要求消歧时启用。
+日期始终为 8 位 `YYYYMMDD`，无跨年歧义。`--year` / `--use-year` 参数保留为无操作兼容项。`list_sessions.py` 同时输出 `mmdd`（4 位）与 `date_code`（8 位）。
 
 ### 类型词表与判定信号
 
@@ -62,7 +62,7 @@ display_name_en: "Conversation Title Normalizer"
 
 按优先级取主题素材：
 
-1. 当前标题（去掉已有的 `MMDD｜类型｜` 前缀）
+1. 当前标题（去掉已有的 `YYYYMMDD｜类型｜` 前缀）
 2. 若标题笼统（「读取这个项目」「重试请求」「继续执行其他规划」），用 `first_user_message`
 3. 仍不足时才用 cwd 目录名
 
@@ -73,7 +73,7 @@ display_name_en: "Conversation Title Normalizer"
 ## 依赖与边界
 
 1. **只读发现**：`scripts/list_sessions.py` 以 SQLite `mode=ro` 读 `%USERPROFILE%\.workbuddy\workbuddy.db` 的 `sessions` 表，并从 `%USERPROFILE%\.workbuddy\projects\<encoded-cwd>\<session-id>.jsonl` 提取首条用户消息（`first_user_message`）。默认返回全部会话，不静默截断；若显式给 `--limit`，输出 `truncated: true`。
-2. **确定性提案**：`scripts/propose_titles.py` 固化 MMDD、类型规则、主题清洗、长度/格式/重复检测，输出结构化 JSON 和 `needs_review` 标记。它**不改标题**，只做初判。
+2. **确定性提案**：`scripts/propose_titles.py` 固化 YYYYMMDD、类型规则、主题清洗、长度/格式/重复检测，输出结构化 JSON 和 `needs_review` 标记。它**不改标题**，只做初判。
 3. **改名工具**：`workbuddy_app_set_conversation_title`。若延迟加载，先用 `ToolSearch` 加载 schema，再用 `DeferExecuteTool` 调用。`conversationId` 必须是**精确 id**。
 4. **执行记录**：`scripts/record_execution.py` 把每条的 original/new/id/batch/status/timestamp 写入 JSON；`--pending` 用于断点续传，`--verify` 回读数据库校验。
 5. **回滚**：`scripts/rollback.py` 从执行日志生成 `{conversationId, title}` 回滚 payload；它不调工具、不写库。
@@ -92,7 +92,7 @@ display_name_en: "Conversation Title Normalizer"
 ```bash
 python scripts/list_sessions.py                         # 全部，含首条用户消息
 python scripts/list_sessions.py --days 30 --no-transcript  # 快速模式
-python scripts/list_sessions.py --ids ID1,ID2 --year    # 指定 ID，附年份
+python scripts/list_sessions.py --ids ID1,ID2          # 指定 ID
 python scripts/list_sessions.py --keyword DCF
 ```
 

@@ -5,7 +5,7 @@ Does NOT call the rename tool. Outputs a structured JSON proposal for the agent
 to review and refine. The agent owns semantic corrections (topic wording,
 ambiguous classification); this script owns the mechanical parts:
 
-  - MMDD / YYMMDD generation from an explicit timezone
+  - YYYYMMDD generation from an explicit timezone
   - type classification with ordered keyword rules + financial exception
   - topic seed cleaning (prefixes, URLs, fillers, punctuation)
   - length / format / duplicate detection
@@ -13,7 +13,7 @@ ambiguous classification); this script owns the mechanical parts:
 
 Usage:
   python list_sessions.py | python propose_titles.py --out proposals.json
-  python propose_titles.py --input sessions.json --use-year
+  python propose_titles.py --input sessions.json
 """
 
 import argparse
@@ -61,7 +61,7 @@ def parse_args():
     p = argparse.ArgumentParser(description="Deterministic title proposal generator")
     p.add_argument("--input", default="-", help="JSON from list_sessions.py ('-' for stdin)")
     p.add_argument("--out", default="-", help="Output JSON path ('-' for stdout)")
-    p.add_argument("--use-year", action="store_true", help="Use YYMMDD instead of MMDD")
+    p.add_argument("--use-year", action="store_true", help="Deprecated no-op: YYYYMMDD is the default")
     p.add_argument("--min-topic", type=int, default=4, help="Minimum topic length for review flag")
     p.add_argument("--max-topic", type=int, default=20, help="Maximum topic length for review flag")
     return p.parse_args()
@@ -94,8 +94,8 @@ def main():
     data = json.loads(raw)
     sessions = data.get("sessions", [])
 
-    # Format validation must follow the selected date width.
-    date_width = 6 if args.use_year else 4
+    # Dates are always YYYYMMDD (8 digits).
+    date_width = 8
     conforming = re.compile(r"^\d{" + str(date_width) + r"}｜[^｜]+｜[^｜]+$")
 
     proposals = []
@@ -105,7 +105,7 @@ def main():
         basis = source if source.strip() else context
         label, rule = classify(basis + " " + context)
 
-        date_code = session.get("date_code") if args.use_year and session.get("date_code") else session.get("mmdd", "")
+        date_code = session.get("date_code") or session.get("mmdd", "")
         topic_seed = clean_topic(source, args.max_topic)
         if len(topic_seed) < args.min_topic and context:
             topic_seed = clean_topic(context, args.max_topic)
@@ -155,7 +155,7 @@ def main():
     result = {
         "count": len(proposals),
         "needs_review": sum(1 for p in proposals if p["needs_review"]),
-        "use_year": args.use_year,
+        "date_format": "YYYYMMDD",
         "proposals": proposals,
     }
     payload = json.dumps(result, ensure_ascii=False, indent=2)

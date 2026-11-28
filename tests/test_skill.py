@@ -43,7 +43,7 @@ def synthetic_sessions():
                 "effective_title": "分析值得终身持有的十家公司是否合理",
                 "date": "2026-11-23",
                 "mmdd": "1123",
-                "date_code": "261123",
+                "date_code": "20261123",
                 "conforms": False,
                 "cwd": "/workspace/a",
                 "first_user_message": "十家公司 股息股 护城河",
@@ -55,7 +55,7 @@ def synthetic_sessions():
                 "effective_title": "分析 nanobot 主代理与子代理区别",
                 "date": "2026-11-09",
                 "mmdd": "1109",
-                "date_code": "261109",
+                "date_code": "20261109",
                 "conforms": False,
                 "cwd": "/workspace/b",
                 "first_user_message": "深度分析 Main Agent 和 Subagent 区别",
@@ -67,7 +67,7 @@ def synthetic_sessions():
                 "effective_title": "重试请求",
                 "date": "2025-11-28",
                 "mmdd": "1128",
-                "date_code": "251128",
+                "date_code": "20251128",
                 "conforms": False,
                 "cwd": "/workspace/c",
                 "first_user_message": "帮我分析这个 skill 并给出客户评价",
@@ -79,7 +79,7 @@ def synthetic_sessions():
                 "effective_title": "成都旅游行程规划",
                 "date": "2026-07-25",
                 "mmdd": "0725",
-                "date_code": "260725",
+                "date_code": "20260725",
                 "conforms": False,
                 "cwd": "/workspace/d",
                 "first_user_message": "规划一下成都之旅",
@@ -142,21 +142,23 @@ class ProposalTests(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stderr)
         return json.loads(proc.stdout)
 
-    def test_no_format_invalid_without_year(self):
+    def test_default_date_is_yyyymmdd(self):
         result = self.proposals()
+        self.assertEqual(result["date_format"], "YYYYMMDD")
         for proposal in result["proposals"]:
             self.assertNotIn("format_invalid", proposal["review_notes"])
+        self.assertTrue(result["proposals"][0]["suggested_title"].startswith("20261123｜"))
 
-    def test_no_format_invalid_with_year(self):
+    def test_use_year_flag_is_noop(self):
         result = self.proposals("--use-year")
         for proposal in result["proposals"]:
             self.assertNotIn("format_invalid", proposal["review_notes"])
-        self.assertTrue(result["proposals"][0]["suggested_title"].startswith("261123｜"))
+        self.assertTrue(result["proposals"][0]["suggested_title"].startswith("20261123｜"))
 
     def test_prefix_not_stacked_on_rerun(self):
         data = synthetic_sessions()
         for session in data["sessions"]:
-            session["effective_title"] = "1128｜功能｜" + session["title"]
+            session["effective_title"] = "20261128｜功能｜" + session["title"]
         self.sessions_path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
         result = self.proposals()
         for proposal in result["proposals"]:
