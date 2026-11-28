@@ -233,6 +233,60 @@ class SessionStartHookTests(unittest.TestCase):
         self.assertNotIn('title: "20', context)
 
 
+class InstallHookTests(unittest.TestCase):
+    def invoke(self, *args, project_dir=None):
+        env = os.environ.copy()
+        if project_dir:
+            env["CODEBUDDY_PROJECT_DIR"] = str(project_dir)
+        proc = subprocess.run(
+            [sys.executable, str(SCRIPTS / "install_hook.py"), *args],
+            capture_output=True, text=True, encoding="utf-8", env=env,
+        )
+        return proc
+
+    def test_check_and_install_uninstall(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            check = self.invoke("--check", "--scope", "project", project_dir=project)
+            self.assertEqual(check.returncode, 1)
+            self.assertFalse(json.loads(check.stdout)["installed"])
+
+            for _ in range(2):
+                install = self.invoke("--install", "--scope", "project", project_dir=project)
+                self.assertEqual(install.returncode, 0, install.stderr)
+
+            settings = project / ".codebuddy" / "settings.json"
+            data = json.loads(settings.read_text(encoding="utf-8"))
+            entries = data["hooks"]["SessionStart"]
+            self.assertEqual(len(entries), 1)
+            self.assertIn("session_start_hook.py", entries[0]["hooks"][0]["command"])
+
+            check = self.invoke("--check", "--scope", "project", project_dir=project)
+            self.assertEqual(check.returncode, 0)
+
+            uninstall = self.invoke("--uninstall", "--scope", "project", project_dir=project)
+            self.assertEqual(uninstall.returncode, 0, uninstall.stderr)
+            data = json.loads(settings.read_text(encoding="utf-8"))
+            self.assertNotIn("hooks", data)
+
+    def test_uninstall_preserves_other_hooks(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            settings_dir = project / ".codebuddy"
+            settings_dir.mkdir()
+            settings_file = settings_dir / "settings.json"
+            settings_file.write_text(json.dumps({
+                "hooks": {"SessionStart": [
+                    {"hooks": [{"type": "command", "command": "echo other"}]}
+                ]}
+            }), encoding="utf-8")
+            self.invoke("--install", "--scope", "project", project_dir=project)
+            self.invoke("--uninstall", "--scope", "project", project_dir=project)
+            data = json.loads(settings_file.read_text(encoding="utf-8"))
+            self.assertEqual(len(data["hooks"]["SessionStart"]), 1)
+            self.assertIn("echo other", data["hooks"]["SessionStart"][0]["hooks"][0]["command"])
+
+
 class ExecutionLogTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

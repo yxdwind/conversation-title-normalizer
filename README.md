@@ -45,7 +45,18 @@ YYYYMMDD｜类型｜主题
 
 原理：hook 读取新会话的首条用户消息和创建时间，注入一条上下文指令；Agent 在首轮读到后自己调用标题工具改名。Hook 不猜标题、不直接改库。
 
-### 配置
+### 一键配置（推荐）
+
+```bash
+python scripts/install_hook.py --check      # 检查是否已安装
+python scripts/install_hook.py --install    # 安装（用户级，所有项目生效）
+python scripts/install_hook.py --uninstall  # 卸载（只删本 skill 的 hook）
+python scripts/install_hook.py --install --scope project   # 仅当前项目
+```
+
+脚本幂等，重复执行不会产生重复条目，卸载时保留其他 hook。配置完成后需重启 WorkBuddy。
+
+### 手动配置
 
 在 `~/.codebuddy/settings.json`（用户级，所有项目生效）或 `<workspace>/.codebuddy/settings.json`（项目级）加入：
 
@@ -114,6 +125,9 @@ python rollback.py --log rename_log.json --all --out rollback.json
 | `record_execution.py` | `--pending` | 列出未完成条目，支持断点续传 |
 | | `--verify` | 回读数据库校验 |
 | `rollback.py` | `--ids` / `--all` | 按 ID 或全量回滚 |
+| `install_hook.py` | `--check` | 检查自动规范化是否已开启 |
+| | `--install` / `--uninstall` | 安装 / 卸载 SessionStart hook |
+| | `--scope project` | 只作用于当前项目 |
 
 ## 类型词表
 
