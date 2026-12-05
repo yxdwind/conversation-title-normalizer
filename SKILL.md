@@ -89,6 +89,7 @@ skill 文件通过 askill 同步到 14 个产品，但 `list_sessions.py`（读 
 1. **发现会话**：`python scripts/list_sessions_universal.py --source auto`。从 `~/.workbuddy|~/.codebuddy|~/.claude|~/.iflow/projects/<cwd>/<id>.jsonl` 直接读，输出与 `list_sessions.py` 同 schema；可加 `--db <workbuddy.db>` 交叉读取真实标题。多数产品没有可写的本地标题，`title_is_heuristic=true` 表示标题是从首条消息推断的占位值。
 2. **改名**：`python scripts/rename_session.py --input proposals.json --plan` 先看每个产品的具体操作（Claude Code 是 `/rename <title>` 或 session picker 的 Ctrl+R）；`--apply` 对 Claude Code / CodeBuddy 直接追加 `custom-title` + `agent-name` entry 到 jsonl（自动备份），对 WorkBuddy 只提示调用内置工具，不写数据库。
 3. **关键约束**：Claude Code 的标题上限 200 字符且会替换控制字符；`--apply` 时**目标会话不能在活跃编辑中**，否则可能被应用覆盖。永远不要对 workbuddy.db 直接 UPDATE。
+4. **A+C 自动方案**：A = SessionStart hook（`install_hook.py --install --product codebuddy|claude|both`，各写入 `~/.codebuddy/settings.json` / `~/.claude/settings.json`），负责新会话首轮即时改名。C = 后台脚本 `auto_normalize.py --apply` 由系统计划任务定时运行（默认每 10 分钟），扫描所有产品 transcript、只改不合规标题、带去重与备份，作为 agent 忽略 hook 指令时的兜底。WorkBuddy 不写 db，只输出 `pending_agent_tool` 待办。计划任务用 `install_scheduler.py --install --interval 10`（Windows schtasks；若被安全策略拦截则 `--dry-run` 取命令手动注册）。
 
 ## 执行流程
 

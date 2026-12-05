@@ -302,6 +302,73 @@ class UniversalAdapterTests(unittest.TestCase):
             self.assertEqual(path.read_text(encoding="utf-8"), original)
 
 
+class AutoNormalizeTests(unittest.TestCase):
+    def build_projects(self, tmp):
+        root = Path(tmp) / "claude" / "proj"
+        root.mkdir(parents=True)
+        path = root / "33333333-3333-3333-3333-333333333333.jsonl"
+        lines = [
+            {"type": "user", "role": "user",
+             "content": [{"type": "input_text", "text": "帮我修复订单支付超时异常"}],
+             "cwd": "D:\\proj", "timestamp": 1764307200000},
+        ]
+        path.write_text(
+            "\n".join(json.dumps(x, ensure_ascii=False) for x in lines), encoding="utf-8"
+        )
+        return path
+
+    def invoke(self, projects_root, log_path, *extra):
+        return subprocess.run(
+            [sys.executable, str(SCRIPTS / "auto_normalize.py"),
+             "--source", "claude", "--projects-root", str(projects_root),
+             "--log", str(log_path), *extra],
+            capture_output=True, text=True, encoding="utf-8",
+        )
+
+    def test_dry_run_does_not_write(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self.build_projects(tmp)
+            original = path.read_text(encoding="utf-8")
+            proc = self.invoke(tmp, Path(tmp) / "log.json", "--dry-run")
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertEqual(path.read_text(encoding="utf-8"), original)
+            log = json.loads((Path(tmp) / "log.json").read_text(encoding="utf-8"))
+            self.assertEqual(log["results"][0]["status"], "would_rename")
+
+    def test_apply_is_idempotent(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self.build_projects(tmp)
+            proc = self.invoke(tmp, Path(tmp) / "log1.json", "--apply")
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            log1 = json.loads((Path(tmp) / "log1.json").read_text(encoding="utf-8"))
+            self.assertEqual(log1["results"][0]["status"], "renamed")
+
+            proc = self.invoke(tmp, Path(tmp) / "log2.json", "--apply")
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            log2 = json.loads((Path(tmp) / "log2.json").read_text(encoding="utf-8"))
+            self.assertEqual(log2["summary"]["noncompliant"], 0)
+            self.assertEqual(path.read_text(encoding="utf-8").count('"custom-title"'), 1)
+
+    def test_install_hook_multi_product(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            settings = home / ".claude" / "settings.json"
+            settings.parent.mkdir()
+            settings.write_text(json.dumps({"permissions": {"allow": []}}), encoding="utf-8")
+            env = os.environ.copy()
+            env["HOME"] = str(home)
+            env["USERPROFILE"] = str(home)
+            proc = subprocess.run(
+                [sys.executable, str(SCRIPTS / "install_hook.py"),
+                 "--install", "--product", "claude"],
+                capture_output=True, text=True, encoding="utf-8", env=env,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            data = json.loads(settings.read_text(encoding="utf-8"))
+            self.assertIn("permissions", data)
+            self.assertIn("hooks", data)
+
+
 class InstallHookTests(unittest.TestCase):
     def invoke(self, *args, project_dir=None):
         env = os.environ.copy()

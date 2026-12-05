@@ -174,6 +174,45 @@ Claude Code 也可以用产品自带方式：`/rename <标题>`，或在 `/resum
 
 **注意**：`--apply` 会追加 `custom-title` + `agent-name` 两条 entry 并备份原文件；目标会话正在被应用编辑时不要执行，避免被覆盖。其他产品（Trae / Kimi 等）用 `--plan` 看指引后手动改名。
 
+## 自动命名：A+C 混合方案
+
+新会话自动按规范命名，用两层保险：
+
+| 层 | 机制 | 作用 | 覆盖 |
+|----|------|------|------|
+| **A** | SessionStart hook | 新会话首轮即时改名 | WorkBuddy / CodeBuddy / Claude Code |
+| **C** | 后台脚本 + 系统计划任务 | 定时兜底，补改 agent 漏掉的 | 所有 jsonl 产品 |
+
+### A · 事件级即时改名
+
+```bash
+python scripts/install_hook.py --install --product both   # 同时装到 CodeBuddy + Claude Code
+python scripts/install_hook.py --check --product both
+python scripts/install_hook.py --uninstall --product both
+```
+
+hook 配置在启动时加载，**装完需重启对应产品**。此时 `session_start_hook.py` 注入改名指令，agent 首轮调用标题工具。
+
+### C · 后台定时兜底
+
+```bash
+# 先看会改什么（默认 dry-run，不写任何文件）
+python scripts/auto_normalize.py --dry-run
+
+# 实际执行（只处理不合规标题，带去重 + 备份）
+python scripts/auto_normalize.py --apply --max-per-run 20
+
+# 注册 Windows 计划任务（每 10 分钟）
+python scripts/install_scheduler.py --install --interval 10
+python scripts/install_scheduler.py --status
+python scripts/install_scheduler.py --uninstall
+```
+
+- `auto_normalize.py` 扫所有产品的 transcript，只处理标题缺失/推断值/不合规的会话；Claude/CodeBuddy 追加 `custom-title` entry，WorkBuddy 输出 `pending_agent_tool` 待办（不写 db）
+- 每次运行写 `auto_normalize_log.json`，含扫描数/改名数/逐条状态
+- `--days 7` 只扫近 7 天，`--max-per-run` 限制单次改名条数
+- 若 `schtasks.exe` 被安全策略拦截，用 `--dry-run` 打印注册命令，在允许的终端里手动执行；Unix 环境打印 crontab 行
+
 ## 类型词表
 
 `修复` / `功能` / `运维` / `研究` / `财务` / `文档` / `学习` / `设计` / `生活` / `问答` / `其他`

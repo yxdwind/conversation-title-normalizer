@@ -32,15 +32,25 @@ def parse_args():
     group.add_argument("--install", action="store_true", help="Install the hook")
     group.add_argument("--uninstall", action="store_true", help="Remove only this skill's hook")
     p.add_argument("--scope", choices=["user", "project"], default="user",
-                   help="user = ~/.codebuddy/settings.json; project = <cwd>/.codebuddy/settings.json")
+                   help="user = home settings; project = <cwd>/<product dir>/settings.json")
+    p.add_argument("--product", choices=["codebuddy", "claude", "both"], default="codebuddy",
+                   help="Which agent's settings to modify (claude = ~/.claude/settings.json)")
     return p.parse_args()
 
 
-def settings_path(scope):
-    if scope == "project":
-        cwd = os.environ.get("CODEBUDDY_PROJECT_DIR") or os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()
-        return Path(cwd) / ".codebuddy" / "settings.json"
-    return Path.home() / ".codebuddy" / "settings.json"
+def settings_paths(scope, product):
+    """Return list of settings paths to operate on."""
+    products = ["codebuddy", "claude"] if product == "both" else [product]
+    dir_name = {"codebuddy": ".codebuddy", "claude": ".claude"}
+    paths = []
+    for name in products:
+        if scope == "project":
+            cwd = (os.environ.get("CODEBUDDY_PROJECT_DIR") or os.environ.get("CLAUDE_PROJECT_DIR")
+                   or os.getcwd())
+            paths.append(Path(cwd) / dir_name[name] / "settings.json")
+        else:
+            paths.append(Path.home() / dir_name[name] / "settings.json")
+    return paths
 
 
 def load_settings(path):
@@ -63,59 +73,70 @@ def is_ours(entry, hook_script):
 
 def main():
     args = parse_args()
-    path = settings_path(args.scope)
-    data = load_settings(path)
-    hooks = data.get("hooks", {})
-    entries = hooks.get(HOOK_EVENT, [])
-
-    # The hook script sits next to this installer.
+    paths = settings_paths(args.scope, args.product)
     hook_script = Path(__file__).resolve().parent / HOOK_SCRIPT_NAME
-    ours = [e for e in entries if is_ours(e, hook_script)]
 
     if args.check:
-        installed = bool(ours)
+        results = []
+        for path in paths:
+            data = load_settings(path)
+            entries = data.get("hooks", {}).get(HOOK_EVENT, [])
+            results.append({
+                "installed": any(is_ours(e, hook_script) for e in entries),
+                "settings_path": str(path),
+            })
+        all_installed = all(r["installed"] for r in results)
         print(json.dumps({
-            "installed": installed,
+            "installed": all_installed,
             "scope": args.scope,
-            "settings_path": str(path),
+            "product": args.product,
             "hook_script": str(hook_script),
             "hook_script_exists": hook_script.is_file(),
+            "products": results,
         }, ensure_ascii=False, indent=2))
-        return 0 if installed else 1
+        return 0 if all_installed else 1
 
     if args.uninstall:
-        remaining = [e for e in entries if not is_ours(e, hook_script)]
-        if remaining:
-            hooks[HOOK_EVENT] = remaining
-        else:
-            hooks.pop(HOOK_EVENT, None)
-        if hooks:
-            data["hooks"] = hooks
-        else:
-            data.pop("hooks", None)
-        save_settings(path, data)
-        print(f"removed {len(ours)} hook entry/entries from {path}")
+        for path in paths:
+            data = load_settings(path)
+            hooks = data.get("hooks", {})
+            entries = hooks.get(HOOK_EVENT, [])
+            remaining = [e for e in entries if not is_ours(e, hook_script)]
+            removed = len(entries) - len(remaining)
+            if remaining:
+                hooks[HOOK_EVENT] = remaining
+            else:
+                hooks.pop(HOOK_EVENT, None)
+            if hooks:
+                data["hooks"] = hooks
+            else:
+                data.pop("hooks", None)
+            save_settings(path, data)
+            print(f"removed {removed} hook entry/entries from {path}")
         return 0
 
     if not hook_script.is_file():
         print(f"error: hook script not found: {hook_script}", file=sys.stderr)
         return 2
 
-    # Idempotent install: drop our old entries, then append one clean entry.
-    remaining = [e for e in entries if not is_ours(e, hook_script)]
-    entry = {
-        "matcher": "startup",
-        "hooks": [{
-            "type": "command",
-            "command": f'python "{hook_script}"',
-            "timeout": 30,
-        }],
-    }
-    remaining.append(entry)
-    hooks[HOOK_EVENT] = remaining
-    data["hooks"] = hooks
-    save_settings(path, data)
-    print(f"installed {HOOK_EVENT} hook into {path}")
+    for path in paths:
+        data = load_settings(path)
+        hooks = data.get("hooks", {})
+        entries = hooks.get(HOOK_EVENT, [])
+        remaining = [e for e in entries if not is_ours(e, hook_script)]
+        entry = {
+            "matcher": "startup",
+            "hooks": [{
+                "type": "command",
+                "command": f'python "{hook_script}"',
+                "timeout": 30,
+            }],
+        }
+        remaining.append(entry)
+        hooks[HOOK_EVENT] = remaining
+        data["hooks"] = hooks
+        save_settings(path, data)
+        print(f"installed {HOOK_EVENT} hook into {path}")
     print(f"command: python \"{hook_script}\"")
     return 0
 
