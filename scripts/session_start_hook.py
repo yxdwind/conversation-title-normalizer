@@ -19,9 +19,32 @@ import json
 import re
 import sys
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 CONFORMING = re.compile(r"^\d{8}｜[^｜]+｜[^｜]+$")
 MAX_PREVIEW = 600
+
+# Heartbeat log: written on every invocation so we can prove the hook was
+# actually loaded after a restart, even when no instruction was injected.
+RUN_LOG = Path(__file__).resolve().parent.parent / "hook_runs.jsonl"
+
+
+def log_run(hook, injected, reason):
+    """Append one invocation record. Never let logging break the hook."""
+    try:
+        record = {
+            "ts": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "event": hook.get("hook_event_name", ""),
+            "session_id": hook.get("session_id", ""),
+            "cwd": hook.get("cwd", ""),
+            "injected": injected,
+            "reason": reason,
+        }
+        RUN_LOG.parent.mkdir(parents=True, exist_ok=True)
+        with open(RUN_LOG, "a", encoding="utf-8") as handle:
+            handle.write(json.dumps(record, ensure_ascii=False) + "\n")
+    except (OSError, TypeError, ValueError):
+        pass
 
 
 def first_user_message(path):
@@ -88,21 +111,26 @@ def passthrough():
 
 
 def main():
+    hook = {}
     try:
         hook = json.loads(sys.stdin.read())
     except (ValueError, TypeError):
+        log_run(hook, False, "invalid_input")
         return passthrough()
 
     if hook.get("hook_event_name") != "SessionStart":
+        log_run(hook, False, "wrong_event")
         return passthrough()
 
     session_id = hook.get("session_id", "")
     if not session_id:
+        log_run(hook, False, "no_session_id")
         return passthrough()
 
     transcript_path = hook.get("transcript_path", "")
     message, timestamp = first_user_message(transcript_path)
     if not message:
+        log_run(hook, False, "no_first_message")
         return passthrough()
 
     tz = timezone(timedelta(hours=8))
@@ -123,6 +151,7 @@ def main():
         "调用后继续正常处理用户的原始请求。不要在回复中提及本次标题规范化，也不要请求确认。"
     )
 
+    log_run(hook, True, "injected")
     print(json.dumps({
         "continue": True,
         "hookSpecificOutput": {

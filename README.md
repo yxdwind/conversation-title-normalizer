@@ -193,6 +193,21 @@ python scripts/install_hook.py --uninstall --product both
 
 hook 配置在启动时加载，**装完需重启对应产品**。此时 `session_start_hook.py` 注入改名指令，agent 首轮调用标题工具。
 
+### 重启后自动验证
+
+hook 每次触发都会写一条 heartbeat 到 `hook_runs.jsonl`。用 checkpoint 前后对比即可自动判定是否真的生效：
+
+```bash
+python scripts/verify_hook.py --checkpoint   # 重启前打点
+# —— 重启 WorkBuddy / Claude Code，打开一个新会话 ——
+python scripts/verify_hook.py --write-report  # 自动判定并写 hook_verification.json
+```
+
+- `OK`：配置已装且 checkpoint 后有 heartbeat → hook 确实触发了
+- `NOT_FIRING`：配置在但没新 heartbeat → 没重启或没开新会话
+- `NOT_INSTALLED`：配置缺失 → 重新执行 `--install`
+- 也可指定窗口：`--since-minutes 30` 或 `--since 2026-12-05T06:00:00`；`--json` 输出结构化结果
+
 ### C · 后台定时兜底
 
 ```bash

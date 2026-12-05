@@ -303,6 +303,55 @@ class UniversalAdapterTests(unittest.TestCase):
             self.assertEqual(path.read_text(encoding="utf-8"), original)
 
 
+class VerifyHookTests(unittest.TestCase):
+    def invoke(self, *args):
+        return subprocess.run(
+            [sys.executable, str(SCRIPTS / "verify_hook.py"), *args],
+            capture_output=True, text=True, encoding="utf-8",
+        )
+
+    def test_checkpoint_and_verdict(self):
+        state = ROOT / "hook_checkpoint.json"
+        backup = state.read_text(encoding="utf-8") if state.is_file() else None
+        try:
+            proc = self.invoke("--checkpoint")
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertIn("Checkpoint saved", proc.stdout)
+            cp = json.loads(state.read_text(encoding="utf-8"))
+            self.assertIn("marked_at", cp)
+            result = self.invoke("--json")
+            report = json.loads(result.stdout)
+            self.assertIn(report["verdict"], ("OK", "NOT_FIRING"))
+            self.assertIsNotNone(report["since"])
+            self.assertIn("codebuddy", report["configs"])
+        finally:
+            if backup is None:
+                state.unlink(missing_ok=True)
+            else:
+                state.write_text(backup, encoding="utf-8")
+
+    def test_hook_logs_heartbeat(self):
+        log = ROOT / "hook_runs.jsonl"
+        backup = log.read_text(encoding="utf-8") if log.is_file() else None
+        try:
+            proc = run_script(
+                "session_start_hook.py",
+                stdin=json.dumps({"session_id": "hb-test", "hook_event_name": "SessionStart",
+                                  "cwd": "C:/t"}),
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            lines = log.read_text(encoding="utf-8").splitlines()
+            record = json.loads(lines[-1])
+            self.assertEqual(record["session_id"], "hb-test")
+            self.assertFalse(record["injected"])
+            self.assertEqual(record["reason"], "no_first_message")
+        finally:
+            if backup is None:
+                log.unlink(missing_ok=True)
+            else:
+                log.write_text(backup, encoding="utf-8")
+
+
 class AutoNormalizeTests(unittest.TestCase):
     def build_projects(self, tmp):
         root = Path(tmp) / "claude" / "proj"
