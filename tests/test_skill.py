@@ -233,6 +233,75 @@ class SessionStartHookTests(unittest.TestCase):
         self.assertNotIn('title: "20', context)
 
 
+class UniversalAdapterTests(unittest.TestCase):
+    def test_claude_style_transcript(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "proj"
+            path.mkdir()
+            transcript = path / "11111111-1111-1111-1111-111111111111.jsonl"
+            lines = [
+                {"type": "queue-operation", "operation": "enqueue", "timestamp": "2026-07-15T09:00:00.000Z"},
+                {"type": "user", "message": {"role": "user", "content": "帮我分析 RAG 系统评估方案"},
+                 "timestamp": "2026-07-15T09:16:36.744Z", "cwd": "D:\\proj"},
+            ]
+            transcript.write_text(
+                "\n".join(json.dumps(x, ensure_ascii=False) for x in lines), encoding="utf-8"
+            )
+            proc = subprocess.run(
+                [sys.executable, str(SCRIPTS / "list_sessions_universal.py"),
+                 "--projects-dir", tmp],
+                capture_output=True, text=True, encoding="utf-8",
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            data = json.loads(proc.stdout)
+            self.assertEqual(data["count"], 1)
+            session = data["sessions"][0]
+            self.assertEqual(session["date_code"], "20260715")
+            self.assertIn("RAG", session["first_user_message"])
+            self.assertTrue(session["title_is_heuristic"])
+
+    def test_rename_plan_and_apply(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "11111111-1111-1111-1111-111111111111.jsonl"
+            path.write_text(
+                json.dumps({"type": "user", "role": "user",
+                            "content": [{"type": "input_text", "text": "hi"}],
+                            "cwd": "D:\\proj", "timestamp": 1764307200000}, ensure_ascii=False),
+                encoding="utf-8",
+            )
+            payload = {"id": "11111111-1111-1111-1111-111111111111",
+                       "title": "20261128｜研究｜测试标题", "transcript_path": str(path)}
+            proc = subprocess.run(
+                [sys.executable, str(SCRIPTS / "rename_session.py"), "--input", "-",
+                 "--apply", "--source", "claude"],
+                input=json.dumps(payload, ensure_ascii=False),
+                capture_output=True, text=True, encoding="utf-8",
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            result = json.loads(proc.stdout)["results"][0]
+            self.assertEqual(result["status"], "ok")
+            self.assertTrue(Path(result["backup"]).is_file())
+            text = path.read_text(encoding="utf-8")
+            self.assertIn('"type": "custom-title"', text)
+            self.assertIn('"type": "agent-name"', text)
+
+    def test_rename_plan_is_read_only(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "22222222-2222-2222-2222-222222222222.jsonl"
+            original = json.dumps({"type": "message", "role": "user",
+                                   "content": [{"type": "input_text", "text": "hi"}]})
+            path.write_text(original, encoding="utf-8")
+            payload = {"id": "22222222-2222-2222-2222-222222222222",
+                       "title": "20261128｜学习｜测试", "transcript_path": str(path)}
+            proc = subprocess.run(
+                [sys.executable, str(SCRIPTS / "rename_session.py"), "--input", "-"],
+                input=json.dumps(payload, ensure_ascii=False),
+                capture_output=True, text=True, encoding="utf-8",
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertEqual(path.read_text(encoding="utf-8"), original)
+
+
 class InstallHookTests(unittest.TestCase):
     def invoke(self, *args, project_dir=None):
         env = os.environ.copy()

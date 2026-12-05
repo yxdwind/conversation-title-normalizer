@@ -129,6 +129,51 @@ python rollback.py --log rename_log.json --all --out rollback.json
 | | `--install` / `--uninstall` | 安装 / 卸载 SessionStart hook |
 | | `--scope project` | 只作用于当前项目 |
 
+## 其他平台（Claude Code / CodeBuddy / Trae / Kimi 等）
+
+skill 文件可以被 14 个产品加载（askill 同步），但**数据源和改名能力是平台专有的**，需走适配层：
+
+| 平台 | 会话数据源 | 改名能力 | 支持度 |
+|------|-----------|---------|--------|
+| WorkBuddy | `~/.workbuddy/workbuddy.db` | 内置标题工具 | 完整（发现/提案/改名/校验/回滚） |
+| Claude Code | `~/.claude/projects/*/*.jsonl` | `/rename` 或写 `custom-title` entry | 完整（用适配脚本） |
+| CodeBuddy | `~/.codebuddy/projects/*/*.jsonl` | 同 Claude Code 格式 | 完整（用适配脚本） |
+| iFlow | `~/.iflow/projects/*/*.jsonl` | 待确认 | 提案 |
+| Trae / Kimi / Qoder / Comate / AutoClaw | 各自私有格式 | 产品 UI | 需自定义适配器 |
+
+### 用法一：跨产品发现 + 提案
+
+```bash
+# 自动探测本机所有已安装产品的 transcript
+python scripts/list_sessions_universal.py --source auto --limit 50 > sessions.json
+
+# WorkBuddy 用户可加 --db 读取真实标题（否则标题是首条消息推断的占位值）
+python scripts/list_sessions_universal.py --source workbuddy \
+  --db "$HOME/.workbuddy/workbuddy.db" > sessions.json
+
+# 复用同一套提案逻辑
+python scripts/propose_titles.py --input sessions.json --out proposals.json
+```
+
+输出和 `list_sessions.py` 同 schema，`title_is_heuristic: true` 表示标题非产品真实存储值。
+
+### 用法二：改名
+
+```bash
+# 安全模式：只打印每个产品的具体操作命令，不写任何文件
+python scripts/rename_session.py --input proposals.json --plan
+
+# Claude Code / CodeBuddy：直接把 custom-title 写入 jsonl（自动备份，先关闭该会话）
+python scripts/rename_session.py --input proposals.json --apply --source claude
+
+# 单条改名
+python scripts/rename_session.py --ids <session-id> --title "20261128｜研究｜标题" --apply --source claude
+```
+
+Claude Code 也可以用产品自带方式：`/rename <标题>`，或在 `/resume` 选择器里选中会话按 `Ctrl+R`。
+
+**注意**：`--apply` 会追加 `custom-title` + `agent-name` 两条 entry 并备份原文件；目标会话正在被应用编辑时不要执行，避免被覆盖。其他产品（Trae / Kimi 等）用 `--plan` 看指引后手动改名。
+
 ## 类型词表
 
 `修复` / `功能` / `运维` / `研究` / `财务` / `文档` / `学习` / `设计` / `生活` / `问答` / `其他`
