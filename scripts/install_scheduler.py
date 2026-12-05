@@ -20,6 +20,7 @@ from pathlib import Path
 
 TASK_NAME = "AutoNormalizeConversationTitles"
 SCRIPT_NAME = "auto_normalize.py"
+BAT_NAME = "auto_normalize.bat"
 
 
 def parse_args():
@@ -54,9 +55,14 @@ def run(cmd):
 
 
 def windows_install(interval, dry_run):
-    python, script = command_parts()
-    # schtasks /TR has quoting constraints: wrap the whole command in escaped quotes.
-    tr = f'"{python}" "{script}" --apply'
+    bat = Path(__file__).resolve().parent / BAT_NAME
+    # /TR points only at the bat wrapper: avoids schtasks quote-nesting issues
+    # and keeps the python + script paths in one editable place.
+    if bat.is_file():
+        tr = f'"{bat}"'
+    else:
+        python, script = command_parts()
+        tr = f'"{python}" "{script}" --apply'
     cmd = [
         "schtasks", "/Create", "/TN", TASK_NAME,
         "/SC", "MINUTE", "/MO", str(interval),
