@@ -211,7 +211,14 @@ python scripts/install_scheduler.py --uninstall
 - `auto_normalize.py` 扫所有产品的 transcript，只处理标题缺失/推断值/不合规的会话；Claude/CodeBuddy 追加 `custom-title` entry，WorkBuddy 输出 `pending_agent_tool` 待办（不写 db）
 - 每次运行写 `auto_normalize_log.json`，含扫描数/改名数/逐条状态
 - `--days 7` 只扫近 7 天，`--max-per-run` 限制单次改名条数
-- 若 `schtasks.exe` 被安全策略拦截，用 `--dry-run` 打印注册命令，在允许的终端里手动执行；Unix 环境打印 crontab 行
+- 若 `schtasks.exe` 被安全策略拦截，可直接双击/运行包装脚本（三条子命令）：
+  ```cmd
+  scripts\register_task.bat install     :: 注册每 10 分钟的任务并自动验证
+  scripts\register_task.bat status      :: 查看任务状态
+  scripts\register_task.bat uninstall   :: 卸载任务
+  ```
+  脚本用 `%~dp0` 自定位，不写死路径。`install` 成功后会紧接着执行 `/Query` 验证
+- Unix 环境打印 crontab 行
 
 ## 类型词表
 
