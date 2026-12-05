@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -328,6 +329,8 @@ class AutoNormalizeTests(unittest.TestCase):
     def test_dry_run_does_not_write(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = self.build_projects(tmp)
+            old = datetime.now().timestamp() - 300
+            os.utime(path, (old, old))
             original = path.read_text(encoding="utf-8")
             proc = self.invoke(tmp, Path(tmp) / "log.json", "--dry-run")
             self.assertEqual(proc.returncode, 0, proc.stderr)
@@ -338,6 +341,8 @@ class AutoNormalizeTests(unittest.TestCase):
     def test_apply_is_idempotent(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = self.build_projects(tmp)
+            old = datetime.now().timestamp() - 300
+            os.utime(path, (old, old))
             proc = self.invoke(tmp, Path(tmp) / "log1.json", "--apply")
             self.assertEqual(proc.returncode, 0, proc.stderr)
             log1 = json.loads((Path(tmp) / "log1.json").read_text(encoding="utf-8"))
@@ -348,6 +353,49 @@ class AutoNormalizeTests(unittest.TestCase):
             log2 = json.loads((Path(tmp) / "log2.json").read_text(encoding="utf-8"))
             self.assertEqual(log2["summary"]["noncompliant"], 0)
             self.assertEqual(path.read_text(encoding="utf-8").count('"custom-title"'), 1)
+
+    def test_skips_recently_modified_transcript(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self.build_projects(tmp)
+            proc = self.invoke(tmp, Path(tmp) / "log.json", "--apply")
+            log = json.loads((Path(tmp) / "log.json").read_text(encoding="utf-8"))
+            self.assertEqual(log["results"][0]["status"], "skipped_active")
+            self.assertEqual(log["summary"]["skipped_active"], 1)
+            self.assertNotIn('"custom-title"', path.read_text(encoding="utf-8"))
+
+    def test_apply_after_quiet_period(self):
+        import time
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self.build_projects(tmp)
+            old = datetime.now().timestamp() - 300
+            os.utime(path, (old, old))
+            proc = self.invoke(tmp, Path(tmp) / "log.json", "--apply")
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            log = json.loads((Path(tmp) / "log.json").read_text(encoding="utf-8"))
+            self.assertEqual(log["results"][0]["status"], "renamed")
+
+    def test_active_heartbeat_skips(self):
+        import time
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self.build_projects(tmp)
+            old = datetime.now().timestamp() - 300
+            os.utime(path, (old, old))
+            meta_dir = Path(tmp) / "meta"
+            meta_dir.mkdir()
+            (meta_dir / "pid.json").write_text(json.dumps({
+                "sessionId": "33333333-3333-3333-3333-333333333333",
+                "lastHeartbeat": int(datetime.now().timestamp() * 1000),
+            }), encoding="utf-8")
+            proc = subprocess.run(
+                [sys.executable, str(SCRIPTS / "auto_normalize.py"),
+                 "--source", "claude", "--projects-root", str(tmp),
+                 "--sessions-dir", str(meta_dir),
+                 "--log", str(Path(tmp) / "log.json"), "--apply"],
+                capture_output=True, text=True, encoding="utf-8",
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            log = json.loads((Path(tmp) / "log.json").read_text(encoding="utf-8"))
+            self.assertEqual(log["results"][0]["status"], "skipped_active")
 
     def test_install_hook_multi_product(self):
         with tempfile.TemporaryDirectory() as tmp:

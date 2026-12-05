@@ -211,6 +211,7 @@ python scripts/install_scheduler.py --uninstall
 - `auto_normalize.py` 扫所有产品的 transcript，只处理标题缺失/推断值/不合规的会话；Claude/CodeBuddy 追加 `custom-title` entry，WorkBuddy 输出 `pending_agent_tool` 待办（不写 db）
 - 每次运行写 `auto_normalize_log.json`，含扫描数/改名数/逐条状态
 - `--days 7` 只扫近 7 天，`--max-per-run` 限制单次改名条数
+- **活跃会话保护**：心跳新鲜（120 秒内）或 transcript 最近被修改的会话会被跳过，状态记为 `skipped_active`，避免改名 entry 被应用下次 flush 覆盖。用 `--active-seconds 0` 关闭；`--sessions-dir` 可覆盖心跳元数据目录
 - 若 `schtasks.exe` 被安全策略拦截，可直接双击/运行包装脚本（三条子命令）：
   ```cmd
   scripts\register_task.bat install     :: 注册每 10 分钟的任务并自动验证

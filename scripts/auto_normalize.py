@@ -39,6 +39,15 @@ CONFORMING = re.compile(r"^\d{8}｜[^｜]+｜[^｜]+$")
 DEFAULT_LOG = os.path.join(os.path.expanduser("~"), ".agents", "skills",
                            "conversation-title-normalizer", "auto_normalize_log.json")
 
+# A session is "active" if its heartbeat is fresh or its transcript was
+# written to recently. Writing a custom-title entry to an active transcript
+# can be overwritten by the app on its next flush, so we skip those sessions.
+DEFAULT_ACTIVE_SECONDS = 120
+SESSION_DIRS = [
+    os.path.join(os.path.expanduser("~"), ".codebuddy", "sessions"),
+    os.path.join(os.path.expanduser("~"), ".workbuddy", "sessions"),
+]
+
 
 def parse_args():
     p = argparse.ArgumentParser(description="Background session title auto-normalizer")
@@ -52,6 +61,10 @@ def parse_args():
     p.add_argument("--tz-offset", type=int, default=8)
     p.add_argument("--projects-root", default="",
                    help="Override projects root (parent of <product>/ dirs), for testing/custom layouts")
+    p.add_argument("--active-seconds", type=int, default=DEFAULT_ACTIVE_SECONDS,
+                   help="Skip sessions active within N seconds (default 120; 0 disables)")
+    p.add_argument("--sessions-dir", default="",
+                   help="Override session metadata dirs (comma-separated), for testing")
     return p.parse_args()
 
 
@@ -75,6 +88,36 @@ def generate_title(session, tz):
     label, _pattern = classify(text)
     title = f"{date_code}｜{label}｜{topic}"
     return title if CONFORMING.match(title) else ""
+
+
+def active_session_ids(session_dirs, window_seconds):
+    """Collect session ids with a fresh heartbeat from session metadata files."""
+    ids = set()
+    now_ms = datetime.now().timestamp() * 1000
+    for directory in session_dirs:
+        for path in Path(directory).glob("*.json") if Path(directory).is_dir() else []:
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+                sid = data.get("sessionId") or ""
+                hb = data.get("lastHeartbeat")
+                if sid and hb and (now_ms - float(hb)) <= window_seconds * 1000:
+                    ids.add(sid)
+            except (ValueError, TypeError, OSError, UnicodeError):
+                continue
+    return ids
+
+
+def is_active(path, sid, active_ids, window_seconds):
+    """Two signals: fresh heartbeat, or transcript modified within the window."""
+    if window_seconds <= 0:
+        return False
+    if sid in active_ids:
+        return True
+    try:
+        age = datetime.now().timestamp() - os.path.getmtime(path)
+        return 0 <= age <= window_seconds
+    except OSError:
+        return False
 
 
 def has_custom_title(path):
@@ -152,10 +195,22 @@ def main():
 
     sessions = scan_sessions(args, tz)
     candidates = [s for s in sessions if is_noncompliant(s) and s["first_user_message"]]
+    session_dirs = ([d.strip() for d in args.sessions_dir.split(",") if d.strip()]
+                    if args.sessions_dir else SESSION_DIRS)
+    active_ids = active_session_ids(session_dirs, args.active_seconds)
     results = []
     renamed = 0
+    skipped_active = 0
 
     for session in candidates:
+        # Skip sessions being written right now — a rename entry could be
+        # overwritten by the app's next flush.
+        if is_active(session["transcript_path"], session["id"], active_ids, args.active_seconds):
+            skipped_active += 1
+            results.append({"id": session["id"], "source": session["source"],
+                            "status": "skipped_active"})
+            continue
+
         new_title = generate_title(session, tz)
         if not new_title:
             results.append({"id": session["id"], "status": "no_title_generated",
@@ -203,6 +258,7 @@ def main():
         "scanned": len(sessions),
         "noncompliant": len(candidates),
         "renamed": renamed,
+        "skipped_active": skipped_active,
         "dry_run": not apply,
         "max_per_run": args.max_per_run,
     }
