@@ -34,7 +34,7 @@ echo Usage:
 echo   %~nx0 install     - register the task every %MINUTES% minutes, then verify
 echo   %~nx0 status      - query task status
 echo   %~nx0 uninstall   - remove the task
-echo.
+echo(
 echo Task name : %TASK%
 echo Wrapper   : %BAT%
 exit /b 0
